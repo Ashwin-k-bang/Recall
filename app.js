@@ -79,7 +79,7 @@ async function load(){const recs=(await all('recs')).filter(r=>!r.del),of=k=>rec
  if(!session&&!location.hash)render()}
 const RV={uid:()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7),put:change,
  del:async ids=>{for(const id of[].concat(ids)){const r=await get('recs',id);if(r){await change({...r,del:true});await rm('cards',id)}}}};
-addEventListener('hashchange',()=>{find=tagf='';home()});
+addEventListener('hashchange',()=>{find='';home()});
 /* session: a rated card comes back after GAP other cards; Easy leaves the session */
 const GAP=[null,12,6,2],LABEL=['Easy','Medium','Hard','Hardest'],HUE=['#16803c','#2563eb','#c2610c','#c81e1e'];
 async function study(id,which){
@@ -87,7 +87,7 @@ async function study(id,which){
  const g=new Map((await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==deck.base).sort((a,b)=>a.ts-b.ts).map(r=>[r.card,r.g]));
  /* last time's hardest first, then hard, medium, new, easy */
  const rank=x=>[4,2,1,0][g.get(x.i)]??3;
- session={deck,queue:list.filter(x=>!which||(which=='new'?!g.has(x.i):x.i==which)).sort((a,b)=>rank(a)-rank(b)),done:0,flip:false,past:[]};show()}
+ session={deck,queue:list.filter(x=>!which||(!g.has(x.i))).sort((a,b)=>rank(a)-rank(b)),done:0,flip:false,past:[]};show()}
 function show(){
  const{queue,flip,done,deck}=session,c=queue[0];
  $('#app').innerHTML=`<p><button data-home>Back</button> <button data-undo${session.past.length?'':' disabled'}>Undo</button> <small>${esc(deck.name)}: ${queue.length} left, ${done} easy</small></p>`+(c?
