@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recall</title>
+<link rel="icon" href="icon-32.png"><link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--b:#eef1f6;--c:#fff;--t:#172033;--m:#667;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--b:#10151f;--c:#1b2332;--t:#e8ecf4;--m:#9aa4b8}}
+body{margin:0 auto;max-width:720px;padding:16px;background:var(--b);color:var(--t);font:17px/1.5 system-ui}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap}h1{margin:0;flex:1}
+button,.btn,input{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--c);color:var(--t);cursor:pointer}
+.deck,.card{background:var(--c);border-radius:14px;padding:16px;margin:12px 0}
+.deck{border-left:12px solid;display:flex;gap:8px;align-items:center}.deck div{flex:1}small{color:var(--m)}
+.card{min-height:220px;text-align:center;overflow-wrap:anywhere}.card img{max-width:100%}
+.rate{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.rate button{color:#fff;padding:14px 2px}
+.wide{width:100%}dialog{background:var(--c);color:var(--t);border:0;border-radius:14px}dialog input{display:block;width:90%;background:var(--b);margin:6px 0}
+.cloze{font-weight:700;color:#3b82f6}
+</style>
+<header><img src="icon-192.png" alt="" width="44" height="44" style="border-radius:10px"><h1>Recall</h1><label class="btn">Import deck<input id="file" type="file" accept=".apkg,.colpkg" hidden></label><button id="sync">Sync</button></header>
+<small id="status"></small><main id="app"></main>
+<dialog id="dlg"><b>GitHub sync</b><input id="o" placeholder="GitHub username"><input id="r" placeholder="Repository"><input id="br" placeholder="Branch (optional)"><input id="tk" type="password" placeholder="Token (Contents: Read and write)"><button id="save">Save and sync</button> <button id="close">Close</button></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fzstd@0.1.1/umd/index.js"></script>
+<script src="app.js"></script></html>
