@@ -153,6 +153,8 @@ async function sync(){
  catch(e){etag=null;rsha=undefined;pend=true;status(e.message);pause=Math.max(pause,Date.now()+(e.conflict?500:8000))}
  finally{busy=false;if(changed&&!session)location.hash?home():load();if(pend)setTimeout(sync,Math.max(400,pause-Date.now()))}}
 $('#syncb').onclick=()=>{const c=cfg();$('#o').value=c.owner;$('#r').value=c.repo;$('#br').value=c.branch;$('#tk').value=c.token;$('#sdlg').showModal()};
+$('#mktk').onclick=()=>{const q=new URLSearchParams({name:'Recall sync',description:'Lets Recall save decks and progress',contents:'write',expires_in:'366'}),o=$('#o').value.trim();if(o)q.set('target_name',o);
+ window.open('https://github.com/settings/personal-access-tokens/new?'+q,'_blank','noopener')};
 $('#close').onclick=()=>$('#sdlg').close();
 $('#save').onclick=()=>{localStorage.setItem('ak-sync',JSON.stringify({owner:$('#o').value.trim(),repo:$('#r').value.trim(),branch:$('#br').value.trim(),token:$('#tk').value.trim()}));etag=null;rsha=undefined;rtext='';pause=0;$('#sdlg').close();kick()};
 

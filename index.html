@@ -135,7 +135,7 @@ dialog input{font:inherit;color:inherit;width:100%;background:var(--card);border
 </dialog>
 <div id="toast" role="status"><span id="tmsg"></span><button id="undo">Undo</button></div>
 
-<dialog id="sdlg"><b>GitHub sync</b><input id="o" placeholder="GitHub username"><input id="r" placeholder="Repository"><input id="br" placeholder="Branch (optional)"><input id="tk" type="password" placeholder="Token (Contents: Read and write)"><button id="save">Save and sync</button> <button id="close">Close</button></dialog>
+<dialog id="sdlg"><b>GitHub sync</b><input id="o" placeholder="GitHub username"><input id="r" placeholder="Repository"><input id="br" placeholder="Branch (optional)"><input id="tk" type="password" placeholder="Token (Contents: Read and write)"><button type="button" id="mktk">Create sync token on GitHub</button><p style="font-size:13px">On GitHub: under Repository access, choose Only select repositories and pick this app's repo. Generate the token, copy it, then paste it above.</p><button id="save">Save and sync</button> <button id="close">Close</button></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fzstd@0.1.1/umd/index.js"></script>
