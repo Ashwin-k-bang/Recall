@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
-const status=m=>$('#status').textContent=m;
+const status=m=>{$('#status').textContent=m;$('#syncb').className=m=='Synced'?'ok':''};
+let pendSecFor=()=>typeof pendSec=='string'?pendSec:'';
 let db,session=null;
 
 /* storage */
@@ -9,21 +10,12 @@ const all=s=>op(s,'readonly',o=>o.getAll()),get=(s,k)=>op(s,'readonly',o=>o.get(
 const put=(s,v)=>op(s,'readwrite',o=>o.put(v)),rm=(s,k)=>op(s,'readwrite',o=>o.delete(k));
 const change=async r=>{await put('recs',{...r,u:Date.now()});kick()};
 
-/* completion: same rules as Revise */
-const day=ms=>new Date(ms).setHours(0,0,0,0),since=ts=>Math.round((day(Date.now())-day(ts))/864e5);
-function score(deck,revs){let sum=0,days=null;
- for(const r of revs){const d=since(r.ts);sum+=Math.max(0,1-d/30);if(days===null||d<days)days=d}
- const R=days===null||days>=30?0:days<=21?100-50*days/21:50-50*(days-21)/9,C=deck.n?Math.min(1,sum/deck.n):0;
- return{pct:Math.round(C*100),S:Math.max(1,Math.min(100,Math.round(.4*R+60*C))),days}}
-function colour(S){const P=[[1,0,0,0],[30,220,38,38],[60,234,122,12],[80,250,204,21],[100,34,229,94]];
- const i=P.findIndex((p,i)=>i&&S<=p[0]),a=P[i-1],b=P[i],f=(S-a[0])/(b[0]-a[0]);return`rgb(${[1,2,3].map(k=>Math.round(a[k]+(b[k]-a[k])*f))})`}
-
 /* Anki import */
 const zstd=u=>u[0]==0x28&&u[1]==0xb5&&u[2]==0x2f&&u[3]==0xfd?fzstd.decompress(u):u;
 function proto(u){let i=0;const out=[];const num=()=>{let n=0,m=1,b;do{b=u[i++];n+=(b&127)*m;m*=128}while(b&128);return n};
  while(i<u.length){const k=num(),w=k&7;if(w==2){const l=num();out.push([k>>>3,u.subarray(i,i+l)]);i+=l}else if(w==0)num();else i+=w==5?4:8}return out}
 const text=u=>new TextDecoder().decode(u),pf=(u,n)=>{const x=proto(u).find(f=>f[0]==n);return x?text(x[1]):''};
-function render(tpl,f,ord,back,front=''){
+function fill(tpl,f,ord,back,front=''){
  let h=tpl,p;do{p=h;h=h.replace(/\{\{([#^])([^}]+)\}\}([\s\S]*?)\{\{\/\2\}\}/g,(_,t,n,body)=>!!(f[n.trim()]||'').trim()==(t=='#')?body:'')}while(h!=p);
  return h.replace(/\{\{([^}]+)\}\}/g,(_,x)=>{const parts=x.trim().split(':'),name=parts.pop();if(name=='FrontSide')return front;if(parts.includes('type'))return'';
   let v=f[name]||'';if(parts.includes('cloze'))v=v.replace(/\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g,(_,n,a,hint)=>n-1!=ord?a:`<span class="cloze">${back?a:'['+(hint||'...')+']'}</span>`);return v})}
@@ -64,7 +56,7 @@ async function importFile(file){
  for(const[id,did,odid,ord,mid,flds]of q('select c.id,c.did,c.odid,c.ord,n.mid,n.flds from cards c join notes n on n.id=c.nid order by n.id,c.ord')){
   const m=models[mid];if(!m)continue;
   const vals=flds.split('\x1f'),f=Object.fromEntries(m.f.map((n,i)=>[n,vals[i]||''])),t=m.t[ord]||m.t[0];
-  const front=render(t[0],f,ord,false),back=render(t[1],f,ord,true,front);
+  const front=fill(t[0],f,ord,false),back=fill(t[1],f,ord,true,front);
   const d=names[odid||did]||file.name.replace(/\.\w+$/,'');
   (decks[d]??=[]).push({i:String(id),q:await clean(front,img),a:await clean(back,img)});
  }
@@ -73,21 +65,30 @@ async function importFile(file){
   /* the same deck name keeps its id, so re-importing keeps progress */
   const old=(await all('recs')).find(r=>r.k=='d'&&!r.del&&r.name==name),id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   let parts=0,size=0;for(const c of cards){const l=JSON.stringify(c).length;if(!parts||size+l>4e6){parts++;size=0}c.p=parts-1;size+=l}
-  await put('cards',{id,cards});await change({id,k:'d',name,n:cards.length,parts,base:old?.base||id});
+  await put('cards',{id,cards});await change({id,k:'d',name,n:cards.length,parts,base:old?.base||id,s:old?old.s:pendSecFor(),c:old?.c||Date.now()});
   if(old)await change({id:old.id,k:'d',del:true});
  }
  status('Imported '+Object.keys(decks).length+' deck(s).');home()}
 
-/* screens */
-async function home(){
- session=null;const recs=await all('recs'),decks=recs.filter(r=>r.k=='d'&&!r.del).sort((a,b)=>a.name.localeCompare(b.name));
- $('#app').innerHTML=decks.map(d=>{const s=score(d,recs.filter(r=>r.k=='r'&&r.base==d.base));
-  return`<div class="deck" style="border-color:${colour(s.S)}"><div><b>${esc(d.name)}</b><br><small>${s.pct}% complete, score ${s.S}, ${d.n} cards, ${s.days===null?'not practiced yet':s.days?s.days+' day(s) ago':'today'}</small></div><button data-study="${d.id}">Study</button><button data-del="${d.id}">Delete</button></div>`}).join('')||'<p>Import an Anki .apkg file to begin.</p>'}
+/* screens: Revise-style dashboard, plus a page per deck */
+async function load(){const recs=(await all('recs')).filter(r=>!r.del),of=k=>recs.filter(r=>r.k==k).sort((a,b)=>(a.c||0)-(b.c||0));
+ const decks=of('d'),ids=new Map(decks.map(d=>[d.base,d.id]));
+ S=of('s');T=decks.map(d=>({...d,s:S.some(x=>x.id==d.s)?d.s:''}));
+ AT=recs.filter(r=>(r.k=='a'||r.k=='r')&&ids.has(r.base)).map(r=>({t:ids.get(r.base),q:r.card,ts:r.ts}));
+ BK=[...new Map(AT.map(a=>[a.t+' '+a.q,{id:a.q,t:a.t}])).values()];
+ if(!session&&!location.hash)render()}
+const RV={uid:()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7),put:change,
+ del:async ids=>{for(const id of[].concat(ids)){const r=await get('recs',id);if(r){await change({...r,del:true});await rm('cards',id)}}}};
+async function home(){session=null;const id=location.hash.slice(3),d=id&&await get('recs',id),on=!!d&&!d.del;
+ $('#dash').hidden=on;$('#app').hidden=!on;if(!on){if(location.hash)history.replaceState(null,'',location.pathname);return load()}
+ await load();const t=T.find(x=>x.id==id),s=scoreOf(t,BK,AT);
+ $('#app').innerHTML=`<p><button data-home>Back</button></p><div class="card"><h2>${esc(t.name)}</h2><p>${s.pct}% complete, score ${s.S}, ${t.n} cards, ${s.label}</p><button data-study="${id}">Study</button> <button data-del="${id}">Delete</button><p>Section <select data-move="${id}">${secList().map(x=>`<option value="${x.id}"${x.id==t.s?' selected':''}>${esc(x.name)}</option>`).join('')}</select></p></div>`}
+addEventListener('hashchange',home);
 /* session: a rated card comes back after GAP other cards; Easy leaves the session */
 const GAP=[null,12,6,2],LABEL=['Easy','Medium','Hard','Hardest'],HUE=['#16803c','#2563eb','#c2610c','#c81e1e'];
 async function study(id){
  const deck=await get('recs',id),c=await get('cards',id);if(!c)return status('Cards are still downloading. Try again shortly.');
- const g=new Map((await all('recs')).filter(r=>r.k=='r'&&r.base==deck.base).map(r=>[r.card,r.g]));
+ const g=new Map((await all('recs')).filter(r=>(r.k=='a'||r.k=='r')&&r.base==deck.base).sort((a,b)=>a.ts-b.ts).map(r=>[r.card,r.g]));
  /* last time's hardest first, then hard, medium, new, easy */
  const rank=x=>[4,2,1,0][g.get(x.i)]??3;
  session={deck,queue:[...c.cards].sort((a,b)=>rank(a)-rank(b)),done:0,flip:false};show()}
@@ -99,11 +100,12 @@ function show(){
 async function rate(g){
  if(!session?.flip)return;const c=session.queue.shift();session.flip=false;
  if(g)session.queue.splice(Math.min(GAP[g],session.queue.length),0,c);else session.done++;
- const base=session.deck.base;show();await change({id:`r:${base}:${c.i}`,k:'r',base,card:c.i,g,ts:Date.now()})}
+ const base=session.deck.base;show();await change({id:'a:'+RV.uid(),k:'a',base,card:c.i,g,ts:Date.now()})}
+$('#app').onchange=async e=>{const id=e.target.dataset.move;if(id)await change({...await get('recs',id),s:e.target.value})};
 $('#app').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
- if(d.study)study(d.study);else if('home'in d)home();else if('flip'in d){session.flip=true;show()}else if(d.g)rate(+d.g);
- else if(d.del){if(b.textContent!='Confirm delete'){b.textContent='Confirm delete';return}await change({id:d.del,k:'d',del:true});await rm('cards',d.del);home()}};
-addEventListener('keydown',e=>{if(!session?.queue.length||$('#dlg').open)return;
+ if(d.study)study(d.study);else if('home'in d){session=null;location.hash?location.hash='':home()}else if('flip'in d){session.flip=true;show()}else if(d.g)rate(+d.g);
+ else if(d.del){if(b.textContent!='Confirm delete'){b.textContent='Confirm delete';return}await change({id:d.del,k:'d',del:true});await rm('cards',d.del);location.hash=''}};
+addEventListener('keydown',e=>{if(!session?.queue.length||document.querySelector('dialog[open]'))return;
  if(!session.flip&&(e.key==' '||e.key=='Enter')){e.preventDefault();session.flip=true;show()}else if('1234'.includes(e.key))rate(e.key-1)});
 $('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await importFile(f)}catch(x){status('Import failed: '+x.message)}};
 
@@ -149,11 +151,11 @@ async function sync(){
  busy=true;last=Date.now();let changed=false;
  try{changed=await cycle(c);status(c.token?'Synced':'Read-only. Add a token to save from this device.')}
  catch(e){etag=null;rsha=undefined;pend=true;status(e.message);pause=Math.max(pause,Date.now()+(e.conflict?500:8000))}
- finally{busy=false;if(changed&&!session)home();if(pend)setTimeout(sync,Math.max(400,pause-Date.now()))}}
-$('#sync').onclick=()=>{const c=cfg();$('#o').value=c.owner;$('#r').value=c.repo;$('#br').value=c.branch;$('#tk').value=c.token;$('#dlg').showModal()};
-$('#close').onclick=()=>$('#dlg').close();
-$('#save').onclick=()=>{localStorage.setItem('ak-sync',JSON.stringify({owner:$('#o').value.trim(),repo:$('#r').value.trim(),branch:$('#br').value.trim(),token:$('#tk').value.trim()}));etag=null;rsha=undefined;rtext='';pause=0;$('#dlg').close();kick()};
+ finally{busy=false;if(changed&&!session)location.hash?home():load();if(pend)setTimeout(sync,Math.max(400,pause-Date.now()))}}
+$('#syncb').onclick=()=>{const c=cfg();$('#o').value=c.owner;$('#r').value=c.repo;$('#br').value=c.branch;$('#tk').value=c.token;$('#sdlg').showModal()};
+$('#close').onclick=()=>$('#sdlg').close();
+$('#save').onclick=()=>{localStorage.setItem('ak-sync',JSON.stringify({owner:$('#o').value.trim(),repo:$('#r').value.trim(),branch:$('#br').value.trim(),token:$('#tk').value.trim()}));etag=null;rsha=undefined;rtext='';pause=0;$('#sdlg').close();kick()};
 
-open().then(()=>{home();sync();setInterval(()=>{if(document.visibilityState=='visible')sync()},2500);
- addEventListener('online',kick);document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible')sync()})});
+addEventListener('DOMContentLoaded',()=>open().then(()=>{home();setInterval(()=>{if(!session&&!location.hash&&document.activeElement.tagName!='INPUT')load()},60000);sync();setInterval(()=>{if(document.visibilityState=='visible')sync()},2500);
+ addEventListener('online',kick);document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible')sync()})}));
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
