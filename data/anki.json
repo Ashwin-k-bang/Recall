@@ -436,6 +436,23 @@
    "s": "",
    "c": 1798731246892,
    "u": 1798731246892
+  },
+  {
+   "id": "tags",
+   "k": "tags",
+   "list": [
+    {
+     "id": "doubt",
+     "name": "Doubt/CNS",
+     "col": "#e5484d"
+    },
+    {
+     "id": "important",
+     "name": "Important",
+     "col": "#f59e0b"
+    }
+   ],
+   "u": 1798732717390
   }
  ]
 }
