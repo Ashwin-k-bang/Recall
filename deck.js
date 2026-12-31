@@ -28,7 +28,7 @@ async function home(){
  if(!T_.some(x=>x.id==filt))filt='';
  $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><span class="sp"></span><input id="find" placeholder="Search cards" value="${esc(find)}"></div>
  <div class="hero${s.S>75?' lite':''}" style="background:${colourOf(s.S)}"><div class="today"><b>${today}</b>reviewed today</div><h2>${esc(d.name)}</h2><button data-ren>Rename</button>
- <p><button data-new="${id}">Learn new (${fresh})</button> <button data-study="${id}">Practice all</button></p><div>Last reviewed: ${s.label}</div>
+ <p><button data-new="${id}">Learn new (${fresh})</button> <button data-study="${id}">Practice all</button>${paused[id]?` <button data-resume>Resume study (${paused[id].queue.length} left)</button>`:''}</p><div>Last reviewed: ${s.label}</div>
  <small>Score ${s.S}, completion ${s.pct}%, ${s.covered} of ${cards.length} reviewed in 30 days</small></div>
  <section class="box2"><h3>Cards (${cards.length})</h3><div class="tags"><button data-filt="" aria-pressed="${!filt}">All</button>${T_.map(x=>`<button data-filt="${x.id}" aria-pressed="${filt==x.id}" style="--t:${x.col}">${esc(x.name)} ${cards.filter(c=>of(c).includes(x.id)).length}</button>`).join('')}<button data-tags>Edit flags</button></div>
  ${every.length?`<label class="wsel">Tag <select id="wf"><option value="">All tags</option>${every.map(w=>`<option value="${esc(w)}"${w==wfilt?' selected':''}>${esc(w)} (${cards.filter(c=>under(wordsOf(W,c),w)).length})</option>`).join('')}</select></label>`:''}
@@ -39,8 +39,23 @@ async function home(){
 function filter(){const q=find.toLowerCase();document.querySelectorAll('.row2').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}
 const curDeck=()=>get('recs',location.hash.slice(3));
 
+/* eye button: jump to this card in the list without recording; the session waits to be resumed */
+const paused={};
+async function peek(){
+ const id=location.hash.slice(3);let card;
+ if(session?.solve){card=SV.c.i;await savePad();SV=null}
+ else{if(!session?.queue.length||session.busy)return;card=session.queue[0].i;Object.assign(session,{flip:false,shown:null});paused[id]=session}
+ session=null;view=null;find=filt=wfilt='';await home();
+ const row=[...document.querySelectorAll('.row2')].find(x=>x.dataset.open==card);
+ if(row){row.classList.add('hit');row.scrollIntoView({block:'center'})}}
+async function resume(id){
+ const ss=paused[id];if(!ss)return;delete paused[id];
+ const m=new Map((await cardsOf(ss.deck)).map(c=>[c.i,c]));
+ ss.queue=ss.queue.filter(c=>m.has(c.i)).map(c=>m.get(c.i));ss.shown=null;session=ss;show();scrollTo(0,0)}
+
 /* practice order as in Revise: overdue Important first, then every 4th slot mastered-important, every 6th doubt, others hardest-first */
 async function study(id,which,only){
+ delete paused[id];
  const deck=await get('recs',id),list=await cardsOf(deck);if(!list)return status('Cards are still downloading.');
  const last=new Map((await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==deck.base).sort((a,b)=>a.ts-b.ts).map(r=>[r.card,r]));
  const G=await tagMap(deck.base),has=(c,t)=>(G.get(c.i)||[]).includes(t),rank=c=>[4,2,1,0][last.get(c.i)?.g]??3;
@@ -50,21 +65,21 @@ async function study(id,which,only){
  for(let p=1;M.length+D.length+F.length;p++)queue.push((p%4==0&&M.shift())||(p%6==0&&D.shift())||F.shift()||D.shift()||M.shift());
  session={deck,queue,done:0,flip:false,past:[],start:0,ms:0};show()}
 const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-setInterval(()=>{const e=$('#clock');if(e&&session&&!session.flip)e.textContent=fmt(Date.now()-session.start)},500);
+setInterval(()=>{const e=$('#clock');if(e&&session&&!session.solve)e.textContent=fmt(Date.now()-session.start)},500);
 async function show(){
  const ss=session,c=ss.queue[0],T_=await tagList(),tg=c?(await tagMap(ss.deck.base)).get(c.i)||[]:[],ww=c?wordsOf(await wordMap(ss.deck.base),c):[];if(session!==ss)return;
  if(c&&!ss.flip&&ss.shown!==c){ss.shown=c;ss.start=Date.now();ss.ms=0}
- if(c&&ss.flip&&!ss.ms)ss.ms=Date.now()-ss.start;
- $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><button data-undo${ss.flip||ss.past.length?'':' disabled'}>Undo</button><span class="sp"></span><b id="clock">${fmt(ss.flip?ss.ms:Date.now()-ss.start)}</b></div><p>${esc(ss.deck.name)}: ${ss.queue.length} left, ${ss.done} easy</p>`+(c?
+ $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><button data-undo${ss.flip||ss.past.length?'':' disabled'}>Undo</button><span class="sp"></span>${c?`<button data-eye aria-label="Show in question list" title="Show in question list">👁</button><b id="clock">${fmt(Date.now()-ss.start)}</b>`:''}</div><p>${esc(ss.deck.name)}: ${ss.queue.length} left, ${ss.done} easy</p>`+(c?
  `<div class="card"${lines(T_,tg)}>${ss.flip?c.a:c.q}</div>${ss.flip?`<div class="rate">${LABEL.map((l,i)=>`<button data-g="${i}" style="background:${HUE[i]}">${l}</button>`).join('')}</div><p><button class="wide" data-cns>CNS: could not solve</button></p>`:'<button class="wide" data-flip>Show answer</button>'}${chips(T_,tg)}${wordHtml(ww)}`
  :'<div class="card"><h2>Session complete</h2>No cards left in this session.</div>')}
 /* auto tags: CNS adds Doubt; over 35 s adds Time Consuming; Easy under 20 s adds Mastered and clears Time Consuming */
 async function rate(g,cns){
  const ss=session;if(!ss?.flip||ss.busy)return;ss.busy=true;
+ ss.ms=Date.now()-ss.start;
  const c=ss.queue[0],base=ss.deck.base,old=(await tagMap(base)).get(c.i)||[],have=(await tagList()).map(t=>t.id);
  const add=cns?'doubt':ss.ms>35000?'time':(!g&&ss.ms<20000)?'mastered':'';
  let tg=old;if(add&&have.includes(add)&&!old.includes(add))tg=[...old,add];if(add=='mastered')tg=tg.filter(t=>t!='time');
- const rec={id:'a:'+RV.uid(),k:'a',base,card:c.i,g,ts:Date.now()};
+ const rec={id:'a:'+RV.uid(),k:'a',base,card:c.i,g,ms:ss.ms,ts:Date.now()};
  ss.past.push({queue:[...ss.queue],done:ss.done,rec,old,card:c.i});
  ss.queue.shift();if(g)ss.queue.splice(Math.min(GAP[g],ss.queue.length),0,c);else ss.done++;
  Object.assign(ss,{flip:false,shown:null});if(tg!==old)await setTags(base,c.i,tg);await change(rec);ss.busy=false;show()}
@@ -72,7 +87,7 @@ async function rate(g,cns){
 async function undo(){
  const ss=session;if(!ss||ss.busy)return;
  if(ss.solve)return undoAttempt();
- if(ss.flip){Object.assign(ss,{flip:false,shown:null,ms:0});return show()}
+ if(ss.flip){ss.flip=false;return show()}
  const p=ss.past.pop();if(!p)return;ss.busy=true;const base=ss.deck.base;
  Object.assign(ss,{queue:p.queue,done:p.done,shown:null});await setTags(base,p.card,p.old);await change({...p.rec,del:true});ss.busy=false;show()}
 /* single-card practice: erase the attempt just recorded, keeping flags you set by hand */
@@ -120,6 +135,19 @@ function format(cmd,v){
  document.execCommand('styleWithCSS',false,cmd=='foreColor'||cmd=='hiliteColor'||cmd=='clear');
  if(cmd=='clear'){document.execCommand('removeFormat');document.execCommand('hiliteColor',false,'transparent')}
  else document.execCommand(cmd,false,v)}
+
+/* the same colour and highlight choices float beside any selected text while editing */
+document.body.insertAdjacentHTML('beforeend',TOOLS.replace('class="fmt"','class="fmt" id="float" hidden'));
+function placeFloat(){
+ const f=$('#float'),s=getSelection(),el=x=>x&&(x.nodeType==1?x:x.parentElement)?.closest('.rich');
+ if(!s.rangeCount||s.isCollapsed||!el(s.anchorNode)||el(s.anchorNode)!=el(s.focusNode))return f.hidden=true;
+ const r=s.getRangeAt(0).getBoundingClientRect();f.hidden=false;
+ const w=f.offsetWidth,h=f.offsetHeight;let y=r.bottom+10;if(y+h>innerHeight)y=Math.max(8,r.top-h-10);
+ f.style.left=Math.max(8,Math.min(r.left+r.width/2-w/2,document.documentElement.clientWidth-w-8))+'px';f.style.top=y+'px'}
+document.addEventListener('selectionchange',placeFloat);addEventListener('scroll',placeFloat,true);addEventListener('resize',placeFloat);
+addEventListener('hashchange',()=>$('#float').hidden=true);
+for(const v of['pointerdown','mousedown'])$('#float').addEventListener(v,e=>e.preventDefault());
+$('#float').addEventListener('click',e=>{const b=e.target.closest('[data-cmd]');if(b)format(b.dataset.cmd,b.dataset.v)});
 
 /* full-page card editor */
 let ED=null,listY=0;
@@ -178,31 +206,27 @@ async function solve(id,card){
  view=null;ED=null;session={queue:[],past:[],solve:true};
  SV={id,deck,list,i,c:list[i],acc:0,t0:0,rec:null};
  $('#app').innerHTML=`<div class="bar"><button data-s="back">Back</button><button data-undo disabled>Undo</button><span class="sp"></span><span>Question ${i+1} of ${list.length}</span></div>
- <div class="sw"><b id="sw">0:00</b><button id="sb" class="pri" data-s="toggle"></button></div>
+ <div class="sw"><b id="sw">0:00</b><button data-eye aria-label="Show in question list" title="Show in question list">👁</button><button id="sb" class="pri" data-s="toggle">Show answer</button></div>
  <div class="card">${SV.c.q}</div><button data-s="pad">Writing pad</button>
  <div id="padbox" hidden><div class="bar"><button data-s="pen" aria-pressed="true">Pen</button><button data-s="era" aria-pressed="false">Eraser</button><button data-s="clr">Clear</button></div><canvas id="cv"></canvas></div>
  <div id="after"></div>
  <div class="bar"><button data-s="prev"${i?'':' disabled'}>Previous</button><span class="sp"></span><button data-s="next"${i<list.length-1?'':' disabled'}>Next</button></div>`;
- initPad();if(padOn)showPad();scrollTo(0,0);toggle()}
+ initPad();if(padOn)showPad();scrollTo(0,0);SV.t0=Date.now()}
 const tick=()=>{const e=$('#sw');if(e&&SV)e.textContent=fmt(elapsed())};
 setInterval(tick,250);
+/* show the answer; the stopwatch keeps running until a rating is pressed */
 function toggle(){
- if(SV.rec)return;const b=$('#sb');
- if(!SV.t0){SV.t0=Date.now();b.textContent='Stop';return}
- SV.acc+=Date.now()-SV.t0;SV.t0=0;b.textContent='Start';tick();
- const g=dlg(`<h3>Stopwatch stopped</h3><p>Time ${fmt(SV.acc)}. Record this attempt or discard it?</p><div class="bar"><button id="sdis">Discard</button><button id="scns">CNS</button><button id="srec">Record</button></div>`);
- $('#sdis').onclick=()=>{g.close();SV.acc=0;tick()};
- $('#scns').onclick=()=>{g.close();record(true)};
- $('#srec').onclick=()=>{g.close();record(false)};
- $('#srec').focus()}
-async function record(cns){
+ if(SV.rec||SV.shown)return;SV.shown=true;$('#sb').hidden=true;
+ $('#after').innerHTML=`<div class="card">${SV.c.a}</div><p>How was it?</p><div class="rate">${LABEL.map((l,i)=>`<button data-s="rate" data-v="${i}" style="background:${HUE[i]}">${l}</button>`).join('')}</div><p><button class="wide" data-s="cns">CNS: could not solve</button></p>`}
+async function record(g,cns){
  const sv=SV,base=sv.deck.base,card=sv.c.i;if(sv.rec)return;
- sv.rec={id:'a:'+RV.uid(),k:'a',base,card,g:cns?3:1,ms:sv.acc,ts:Date.now()};
+ sv.acc=elapsed();sv.t0=0;tick();
+ sv.rec={id:'a:'+RV.uid(),k:'a',base,card,g,ms:sv.acc,ts:Date.now()};
  const old=(await tagMap(base)).get(card)||[],have=(await tagList()).map(t=>t.id);
- const add=cns?'doubt':sv.acc>35000?'time':sv.acc>0&&sv.acc<20000?'mastered':'';
+ const add=cns?'doubt':sv.acc>35000?'time':!g&&sv.acc<20000?'mastered':'';
  let tg=add&&have.includes(add)&&!old.includes(add)?[...old,add]:old;if(add=='mastered')tg=tg.filter(t=>t!='time');
  if(tg.join()!=old.join())await setTags(base,card,tg);
- sv.old=old;sv.tg=tg;await change(sv.rec);if(sv!==SV)return;$('#sb').disabled=true;$('#app [data-undo]').disabled=false;after()}
+ sv.old=old;sv.tg=tg;await change(sv.rec);if(sv!==SV)return;$('#sb').disabled=true;$('#sb').hidden=true;$('#app [data-undo]').disabled=false;after()}
 async function after(){
  const sv=SV,base=sv.deck.base,F=await tagList(),tg=(await tagMap(base)).get(sv.c.i)||[],w=wordsOf(await wordMap(base),sv.c);
  const log=(await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==base&&r.card==sv.c.i).sort((a,b)=>b.ts-a.ts);
@@ -216,7 +240,8 @@ async function svAction(b){
  if(a=='pad'){padOn=!padOn;return showPad()}
  if(a=='pen'||a=='era'){erase=a=='era';document.querySelector('[data-s=pen]').setAttribute('aria-pressed',!erase);document.querySelector('[data-s=era]').setAttribute('aria-pressed',erase);return}
  if(a=='clr'){if(confirm('Clear the whole pad?')){const c=$('#cv');c.getContext('2d').clearRect(0,0,c.width,c.height);savePad()}return}
- if(a=='rate'){SV.rec={...SV.rec,g:+v};await change(SV.rec);return after()}
+ if(a=='cns')return record(3,true);
+ if(a=='rate'){if(!SV.rec)return record(+v);SV.rec={...SV.rec,g:+v};await change(SV.rec);return after()}
  if(a=='flag'){const base=SV.deck.base,card=SV.c.i,tg=(await tagMap(base)).get(card)||[];await setTags(base,card,tg.includes(v)?tg.filter(x=>x!=v):[...tg,v]);return after()}
  await savePad();
  if(a=='back'){SV=null;return backToList()}
@@ -247,6 +272,8 @@ document.head.insertAdjacentHTML('beforeend',`<style>.tags{display:flex;gap:8px;
 .rich{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-height:130px;overflow-wrap:anywhere}.rich:focus{outline:2px solid var(--acc)}.rich img{max-width:100%}
 .fmt{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:6px}.fmt span{font-size:12px;color:var(--mute);margin-left:8px}
 #app .fmt button{min-width:34px;height:34px;padding:0 8px;border-radius:8px}.rich span[style*="background-color"]{color:#111}
+#float{position:fixed;z-index:30;margin:0;max-width:min(94vw,360px);padding:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+#float button{font:inherit;cursor:pointer;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-width:34px;height:34px;padding:0 8px}
 #winp{width:100%}.hint{font-size:13px;color:var(--mute);margin:6px 0 16px}#ederr{color:var(--rec)}
 .ws{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.ws i{font-style:normal;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 9px;color:var(--mute)}
 .wsel{display:block;margin:0 0 10px}#app .wsel select{max-width:100%}
@@ -268,6 +295,7 @@ $('#app').addEventListener('click',async e=>{
  if(!b){const r=e.target.closest('[data-open]');if(r)openCard(r.dataset.open);return}
  const k=b.dataset;
  if('s'in k)svAction(b);else if('ed'in k)edAction(b);else if('solve'in k){listY=scrollY;solve(id,k.solve)}
+ else if('eye'in k)peek();else if('resume'in k)resume(id);
  else if('cmd'in k)format(k.cmd,k.v);
  else if('wx'in k){ED.words.splice(+k.wx,1);drawWords()}
  else if('fl'in k){ED.flags=ED.flags.includes(k.fl)?ED.flags.filter(x=>x!=k.fl):[...ED.flags,k.fl];b.setAttribute('aria-pressed',ED.flags.includes(k.fl))}
