@@ -107,6 +107,20 @@ const under=(list,t)=>{const x=t.toLowerCase();return list.some(w=>w.toLowerCase
 const setWords=(base,card,w)=>change({id:`n:${base}:${card}`,k:'n',base,card,w});
 const wordHtml=w=>w.length?`<span class="ws">${w.map(t=>`<i>${esc(t)}</i>`).join('')}</span>`:'';
 
+/* text colour and highlight, applied to the selected text */
+const swatch=(cmd,v,name,css,label)=>`<button type="button" data-cmd="${cmd}" data-v="${v}" aria-label="${name}" title="${name}" style="${css}">${label}</button>`;
+const TOOLS=`<div class="fmt" role="toolbar" aria-label="Text formatting">${swatch('bold','','Bold','font-weight:800','B')}${swatch('italic','','Italic','font-style:italic','I')}${swatch('underline','','Underline','text-decoration:underline','U')}
+<span>Text</span>${[['#E5484D','Red'],['#2563EB','Blue'],['#16803C','Green'],['#C2610C','Orange'],['#8B5CF6','Purple']].map(([c,n])=>swatch('foreColor',c,n+' text',`color:${c};font-weight:800`,'A')).join('')}
+<span>Highlight</span>${[['#FFF3A3','Yellow'],['#B9F6CA','Green'],['#BBDEFB','Blue'],['#F8BBD0','Pink']].map(([c,n])=>swatch('hiliteColor',c,n+' highlight',`background:${c}`,'')).join('')}
+${swatch('clear','','Clear formatting','','Clear')}</div>`;
+function format(cmd,v){
+ const s=getSelection(),n=s.rangeCount?s.getRangeAt(0).commonAncestorContainer:null;
+ if(!(n?.nodeType==1?n:n?.parentElement)?.closest('.rich'))return $('#ederr').textContent='Select some text in Front or Back first.';
+ $('#ederr').textContent='';
+ document.execCommand('styleWithCSS',false,cmd=='foreColor'||cmd=='hiliteColor'||cmd=='clear');
+ if(cmd=='clear'){document.execCommand('removeFormat');document.execCommand('hiliteColor',false,'transparent')}
+ else document.execCommand(cmd,false,v)}
+
 /* full-page card editor */
 let ED=null,listY=0;
 async function editorPage(d,cards){
@@ -114,8 +128,8 @@ async function editorPage(d,cards){
  const flags=c.i?(await tagMap(d.base)).get(c.i)||[]:[],words=c.i?wordsOf(W,c):[],every=[...new Set(cards.flatMap(x=>wordsOf(W,x)))].sort();
  $('#app').innerHTML=`<div id="edpage"><div class="bar"><button data-ed="back">Back</button><span class="sp"></span>${c.i?'<button data-ed="solve">Practice</button>':''}<button class="pri" data-ed="save">Save</button></div>
  <p>${c.i?`Question ${i+1} of ${cards.length}`:'New card'}</p>
- <div class="lr"><b>Front</b><label class="pick">Add picture<input type="file" accept="image/*" data-pic="eq" hidden></label></div><div class="rich" id="eq" contenteditable="true" aria-label="Front"></div>
- <div class="lr"><b>Back</b><label class="pick">Add picture<input type="file" accept="image/*" data-pic="ea" hidden></label></div><div class="rich" id="ea" contenteditable="true" aria-label="Back"></div>
+ <div class="lr"><b>Front</b><label class="pick">Add picture<input type="file" accept="image/*" data-pic="eq" hidden></label></div>${TOOLS}<div class="rich" id="eq" contenteditable="true" aria-label="Front"></div>
+ <div class="lr"><b>Back</b><label class="pick">Add picture<input type="file" accept="image/*" data-pic="ea" hidden></label></div>${TOOLS}<div class="rich" id="ea" contenteditable="true" aria-label="Back"></div>
  <p id="ederr" role="alert"></p>
  <b>Tags</b><div id="wchips" class="tags"></div>
  <input id="winp" list="wall" placeholder="Type a tag, then press space or Enter" autocapitalize="off" autocomplete="off" aria-label="New tag"><datalist id="wall">${every.map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
@@ -231,6 +245,8 @@ document.head.insertAdjacentHTML('beforeend',`<style>.tags{display:flex;gap:8px;
 #edlg{width:min(94vw,520px)}.tr{display:flex;gap:8px;margin:8px 0}#edlg .tr input[type=color]{width:52px;padding:2px;flex:none}.row2{cursor:pointer}#clock{font-variant-numeric:tabular-nums;font-size:20px}
 .lr{display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px}.pick{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 12px}
 .rich{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-height:130px;overflow-wrap:anywhere}.rich:focus{outline:2px solid var(--acc)}.rich img{max-width:100%}
+.fmt{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:6px}.fmt span{font-size:12px;color:var(--mute);margin-left:8px}
+#app .fmt button{min-width:34px;height:34px;padding:0 8px;border-radius:8px}.rich span[style*="background-color"]{color:#111}
 #winp{width:100%}.hint{font-size:13px;color:var(--mute);margin:6px 0 16px}#ederr{color:var(--rec)}
 .ws{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.ws i{font-style:normal;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 9px;color:var(--mute)}
 .wsel{display:block;margin:0 0 10px}#app .wsel select{max-width:100%}
@@ -241,6 +257,8 @@ document.head.insertAdjacentHTML('beforeend',`<style>.tags{display:flex;gap:8px;
 $('#app').addEventListener('input',e=>{if(e.target.id=='find'){find=e.target.value;filter()}else if(e.target.id=='winp'&&/[\s,]$/.test(e.target.value))takeWords()});
 $('#app').addEventListener('keydown',e=>{if(e.target.id=='winp'&&e.key=='Enter'){e.preventDefault();takeWords()}});
 $('#app').addEventListener('change',e=>{if(e.target.id=='wf'){wfilt=e.target.value;home()}else if(e.target.dataset.pic){const f=e.target.files[0];if(f)addPic(f,$('#'+e.target.dataset.pic));e.target.value=''}});
+/* keep the text selected while a formatting button is pressed */
+$('#app').addEventListener('mousedown',e=>{if(e.target.closest('[data-cmd]'))e.preventDefault()});
 /* pasting: pictures are shrunk, everything else goes in as plain text */
 $('#app').addEventListener('paste',e=>{const box=e.target.closest?.('.rich');if(!box)return;e.preventDefault();
  const f=[...e.clipboardData.items].find(i=>i.kind=='file'&&i.type.startsWith('image/'))?.getAsFile();
@@ -250,6 +268,7 @@ $('#app').addEventListener('click',async e=>{
  if(!b){const r=e.target.closest('[data-open]');if(r)openCard(r.dataset.open);return}
  const k=b.dataset;
  if('s'in k)svAction(b);else if('ed'in k)edAction(b);else if('solve'in k){listY=scrollY;solve(id,k.solve)}
+ else if('cmd'in k)format(k.cmd,k.v);
  else if('wx'in k){ED.words.splice(+k.wx,1);drawWords()}
  else if('fl'in k){ED.flags=ED.flags.includes(k.fl)?ED.flags.filter(x=>x!=k.fl):[...ED.flags,k.fl];b.setAttribute('aria-pressed',ED.flags.includes(k.fl))}
  else if('new'in k)study(id,'new');else if('edit'in k)openCard(k.edit);else if('ren'in k)renameDeck();else if('tags'in k)editTags();

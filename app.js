@@ -24,10 +24,32 @@ async function shrink(bytes,name){
  let blob=new Blob([bytes],{type:'image/'+type});
  if(bytes.length>150000&&!/gif|svg/.test(type))try{const im=await createImageBitmap(blob),k=Math.min(1,1000/im.width),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.82))}catch(e){}
  return new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(blob)})}
-async function clean(html,img){
+/* colours and highlights: Anki stores them as inline styles, <font color> or note type CSS */
+const KEEP=['color','background-color','font-weight','font-style','text-decoration-line'];
+const cx=document.createElement('canvas').getContext('2d');
+const rgb=c=>{if(!c)return null;cx.fillStyle='#010203';cx.fillStyle=c;const v=cx.fillStyle;if(v=='#010203')return null;
+ return v[0]=='#'?[1,3,5].map(i=>parseInt(v.slice(i,i+2),16)).concat(1):v.startsWith('rgb')?v.match(/[\d.]+/g).map(Number):null};
+function paint(d,css){
+ const own=new Map([...d.body.querySelectorAll('[style]')].map(e=>[e,new Set(KEEP.filter(p=>e.style.getPropertyValue(p)))]));
+ if(css)try{const sheet=new CSSStyleSheet();sheet.replaceSync(css);d.body.className='card';
+  for(const r of sheet.cssRules){if(!r.selectorText||/night_?mode/i.test(r.selectorText))continue;
+   try{for(const e of d.body.querySelectorAll(r.selectorText))for(const p of KEEP){const v=r.style.getPropertyValue(p);if(v&&!own.get(e)?.has(p))e.style.setProperty(p,v)}}catch(x){}}}catch(x){}
+ const fg=e=>e.style.color||(e.tagName=='FONT'&&e.getAttribute('color'))||'',bg=e=>{const c=rgb(e.style.backgroundColor);return c&&c[3]?c:null};
+ const up=(e,f)=>{for(;e&&e!=d.body;e=e.parentElement)if(f(e))return true;return false};
+ for(const e of d.body.querySelectorAll('[style],font[color]')){
+  const keep=KEEP.map(p=>[p,e.style.getPropertyValue(p)]).filter(x=>x[1]);
+  e.removeAttribute('style');for(const[p,v]of keep)e.style.setProperty(p,v);
+  if(e.style.backgroundColor&&!bg(e))e.style.removeProperty('background-color');
+  /* plain black text is just the default, and would vanish in dark mode */
+  const c=rgb(fg(e));if(c&&Math.max(c[0],c[1],c[2])<50&&!up(e,bg)){e.style.removeProperty('color');e.removeAttribute('color')}
+  /* a highlight without its own text colour needs a readable one in both themes */
+  const b=bg(e);if(b&&!up(e,fg))e.style.color=(b[0]*299+b[1]*587+b[2]*114)/1000>140?'#111':'#fff';
+  if(!e.getAttribute('style'))e.removeAttribute('style')}}
+async function clean(html,img,css){
  const d=new DOMParser().parseFromString(html.replace(/\[sound:[^\]]*\]/g,''),'text/html');
  d.querySelectorAll('script,style,iframe,object,embed,link,meta,form,base,svg,math').forEach(e=>e.remove());
- for(const e of d.body.querySelectorAll('*'))for(const a of[...e.attributes])if(/^on|^style$|^id$/i.test(a.name)||/^\s*javascript:/i.test(a.value))e.removeAttribute(a.name);
+ for(const e of d.body.querySelectorAll('*'))for(const a of[...e.attributes])if(/^on|^id$/i.test(a.name)||/^\s*javascript:/i.test(a.value))e.removeAttribute(a.name);
+ paint(d,css);
  for(const e of d.querySelectorAll('img')){const s=e.getAttribute('src')||'';if(!/^(data|https):/.test(s))e.setAttribute('src',await img(s))}
  return d.body.innerHTML}
 async function importFile(file){
@@ -41,10 +63,11 @@ async function importFile(file){
   for(const[id,n]of q('select id,name from decks not indexed'))names[id]=n.replace(/\x1f/g,'::');
   for(const[m,o,n]of q('select ntid,ord,name from fields order by ntid,ord'))(models[m]??={f:[],t:[]}).f[o]=n;
   for(const[m,o,c]of q('select ntid,ord,config from templates order by ntid,ord'))(models[m]??={f:[],t:[]}).t[o]=[pf(c,1),pf(c,2)];
+  for(const[m,c]of q('select id,config from notetypes'))if(models[m])models[m].css=pf(c,3);
  }else{
   const[[m,d]]=q('select models,decks from col');
   for(const x of Object.values(JSON.parse(d)))names[x.id]=x.name;
-  for(const x of Object.values(JSON.parse(m)))models[x.id]={f:x.flds.map(f=>f.name),t:x.tmpls.map(t=>[t.qfmt,t.afmt]),cloze:x.type==1};
+  for(const x of Object.values(JSON.parse(m)))models[x.id]={f:x.flds.map(f=>f.name),t:x.tmpls.map(t=>[t.qfmt,t.afmt]),css:x.css,cloze:x.type==1};
  }
  const media={},mf=zip.file('media');
  if(mf){const u=await mf.async('uint8array');
@@ -58,7 +81,7 @@ async function importFile(file){
   const vals=flds.split('\x1f'),f=Object.fromEntries(m.f.map((n,i)=>[n,vals[i]||''])),t=m.t[ord]||m.t[0];
   const front=fill(t[0],f,ord,false),back=fill(t[1],f,ord,true,front);
   const d=names[odid||did]||file.name.replace(/\.\w+$/,'');
-  (decks[d]??=[]).push({i:String(id),q:await clean(front,img),a:await clean(back,img),...(tags?.trim()?{t:tags.trim().split(/\s+/)}:{})});
+  (decks[d]??=[]).push({i:String(id),q:await clean(front,img,m.css),a:await clean(back,img,m.css),...(tags?.trim()?{t:tags.trim().split(/\s+/)}:{})});
  }
  sql.close();
  for(const[name,cards]of Object.entries(decks)){
