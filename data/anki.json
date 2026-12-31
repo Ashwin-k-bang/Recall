@@ -236,15 +236,53 @@
    "u": 1798542284629
   },
   {
+   "id": "a:mybqcx86akxuh",
+   "k": "a",
+   "base": "mybq54pxptxr",
+   "card": "1797787087554",
+   "g": 0,
+   "ts": 1798731610422,
+   "u": 1798731610422
+  },
+  {
+   "id": "a:mybqdbv9ls7hs",
+   "k": "a",
+   "base": "mybq54pxptxr",
+   "card": "1797787183399",
+   "g": 0,
+   "ts": 1798731629397,
+   "u": 1798731629398
+  },
+  {
+   "id": "a:mybqee08npg2s",
+   "k": "a",
+   "base": "mybq54pxptxr",
+   "card": "1797787860221",
+   "g": 0,
+   "ts": 1798731678824,
+   "u": 1798731678824
+  },
+  {
+   "id": "g:mybq54pxptxr:1797787183399",
+   "k": "g",
+   "base": "mybq54pxptxr",
+   "card": "1797787183399",
+   "tg": [
+    "mastered"
+   ],
+   "u": 1798731629398
+  },
+  {
+   "id": "my4o5yhqlp4r",
+   "k": "d",
+   "del": true,
+   "u": 1798731236044
+  },
+  {
    "id": "my4ovxml5vkz",
    "k": "d",
-   "name": "UPSC::7. Fundamental Rights",
-   "n": 126,
-   "parts": 1,
-   "base": "my4ovxml5vkz",
-   "s": "",
-   "c": 1798305874964,
-   "u": 1798305874964
+   "del": true,
+   "u": 1798731240754
   },
   {
    "id": "my7ib7tlyoq3d",
@@ -274,6 +312,18 @@
    "s": "",
    "c": 1798542258346,
    "u": 1798542258346
+  },
+  {
+   "id": "mybq54pxptxr",
+   "k": "d",
+   "name": "UPSC::7. Fundamental Rights",
+   "orig": "UPSC::7. Fundamental Rights",
+   "n": 126,
+   "parts": 1,
+   "base": "mybq54pxptxr",
+   "s": "",
+   "c": 1798731246892,
+   "u": 1798731246892
   }
  ]
 }
