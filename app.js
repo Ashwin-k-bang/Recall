@@ -103,32 +103,15 @@ async function load(){const recs=(await all('recs')).filter(r=>!r.del),of=k=>rec
 const RV={uid:()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7),put:change,
  del:async ids=>{for(const id of[].concat(ids)){const r=await get('recs',id);if(r){await change({...r,del:true});await rm('cards',id)}}}};
 addEventListener('hashchange',()=>{find='';wfilt='';home()});
-/* session: a rated card comes back after GAP other cards; Easy leaves the session */
-const GAP=[null,12,6,2],LABEL=['Easy','Medium','Hard','Hardest'],HUE=['#16803c','#2563eb','#c2610c','#c81e1e'];
-async function study(id,which){
- const deck=await get('recs',id),list=await cardsOf(deck);if(!list)return status('Cards are still downloading. Try again shortly.');
- const g=new Map((await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==deck.base).sort((a,b)=>a.ts-b.ts).map(r=>[r.card,r.g]));
- /* last time's hardest first, then hard, medium, new, easy */
- const rank=x=>[4,2,1,0][g.get(x.i)]??3;
- session={deck,queue:list.filter(x=>!which||(!g.has(x.i))).sort((a,b)=>rank(a)-rank(b)),done:0,flip:false,past:[]};show()}
-function show(){
- const{queue,flip,done,deck}=session,c=queue[0];
- $('#app').innerHTML=`<p><button data-home>Back</button> <button data-undo${session.past.length?'':' disabled'}>Undo</button> <small>${esc(deck.name)}: ${queue.length} left, ${done} easy</small></p>`+(c?
- `<div class="card">${flip?c.a:c.q}</div>`+(flip?`<div class="rate">${LABEL.map((l,i)=>`<button data-g="${i}" style="background:${HUE[i]}">${l}</button>`).join('')}</div>`:'<button class="wide" data-flip>Show answer</button>')
- :'<div class="card"><h2>Session complete</h2>No cards left in this session.</div>')}
-async function rate(g){
- if(!session?.flip)return;const before={queue:[...session.queue],done:session.done};const c=session.queue.shift();session.flip=false;
- if(g)session.queue.splice(Math.min(GAP[g],session.queue.length),0,c);else session.done++;
- const base=session.deck.base,rec={id:'a:'+RV.uid(),k:'a',base,card:c.i,g,ts:Date.now()};session.past.push({...before,rec});show();await change(rec)}
-/* like Anki: take back the last rating and show that card again */
-async function undo(){const last=session?.past.pop();if(!last)return;Object.assign(session,{queue:last.queue,done:last.done,flip:false});show();await change({...last.rec,del:true})}
+/* CollaNote-style ratings. Stored codes: 0 Easy, 1 Remembered, 2 Hard (3 = older Hardest or CNS, treated as Hard) */
+const LABEL=['Easy','Remembered','Hard','Hard'],HUE=['#16803c','#2563eb','#c81e1e'],BTNS=[2,1,0];
 $('#app').onchange=async e=>{const id=e.target.dataset.move;if(id)await change({...await get('recs',id),s:e.target.value})};
 $('#app').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.study)study(d.study);else if('home'in d){if(session){home()}else location.hash=''}else if('undo'in d)undo();else if('flip'in d){session.flip=true;show()}else if(d.g)rate(+d.g);
  else if(d.del){if(b.textContent!='Confirm delete'){b.textContent='Confirm delete';return}await change({id:d.del,k:'d',del:true});await rm('cards',d.del);location.hash=''}};
 addEventListener('keydown',e=>{if(e.key.toLowerCase()=='z'&&session&&!document.querySelector('dialog[open]')){e.preventDefault();return undo()}
  if(!session?.queue.length||document.querySelector('dialog[open]'))return;
- if(!session.flip&&(e.key==' '||e.key=='Enter')){e.preventDefault();session.flip=true;show()}else if('1234'.includes(e.key))rate(e.key-1)});
+ if(!session.flip&&(e.key==' '||e.key=='Enter')){e.preventDefault();session.flip=true;show()}else if(['1','2','3'].includes(e.key))rate(e.key-1)});
 $('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await importFile(f)}catch(x){status('Import failed: '+x.message)}};
 
 /* GitHub sync: ETag poll every 2.5 s, push 350 ms after a change, newest record wins */

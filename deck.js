@@ -69,8 +69,8 @@ setInterval(()=>{const e=$('#clock');if(e&&session&&!session.solve)e.textContent
 async function show(){
  const ss=session,c=ss.queue[0],T_=await tagList(),tg=c?(await tagMap(ss.deck.base)).get(c.i)||[]:[],ww=c?wordsOf(await wordMap(ss.deck.base),c):[];if(session!==ss)return;
  if(c&&!ss.flip&&ss.shown!==c){ss.shown=c;ss.start=Date.now();ss.ms=0}
- $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><button data-undo${ss.flip||ss.past.length?'':' disabled'}>Undo</button><span class="sp"></span>${c?`<button data-eye aria-label="Show in question list" title="Show in question list">👁</button><b id="clock">${fmt(Date.now()-ss.start)}</b>`:''}</div><p>${esc(ss.deck.name)}: ${ss.queue.length} left, ${ss.done} easy</p>`+(c?
- `<div class="card"${lines(T_,tg)}>${ss.flip?c.a:c.q}</div>${ss.flip?`<div class="rate">${LABEL.map((l,i)=>`<button data-g="${i}" style="background:${HUE[i]}">${l}</button>`).join('')}</div><p><button class="wide" data-cns>CNS: could not solve</button></p>`:'<button class="wide" data-flip>Show answer</button>'}${chips(T_,tg)}${wordHtml(ww)}`
+ $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><button data-undo${ss.flip||ss.past.length?'':' disabled'}>Undo</button><span class="sp"></span>${c?`<button data-eye aria-label="Show in question list" title="Show in question list">👁</button><b id="clock">${fmt(Date.now()-ss.start)}</b>`:''}</div><p>${esc(ss.deck.name)}: ${ss.queue.length} left, ${ss.done} remembered</p>`+(c?
+ `<div class="card"${lines(T_,tg)}>${ss.flip?c.a:c.q}</div>${ss.flip?`<div class="rate">${BTNS.map(i=>`<button data-g="${i}" style="background:${HUE[i]}">${LABEL[i]}</button>`).join('')}</div><p><button class="wide" data-cns>CNS: could not solve</button></p>`:'<button class="wide" data-flip>Show answer</button>'}${chips(T_,tg)}${wordHtml(ww)}`
  :'<div class="card"><h2>Session complete</h2>No cards left in this session.</div>')}
 /* auto tags: CNS adds Doubt; over 35 s adds Time Consuming; Easy under 20 s adds Mastered and clears Time Consuming */
 async function rate(g,cns){
@@ -81,7 +81,8 @@ async function rate(g,cns){
  let tg=old;if(add&&have.includes(add)&&!old.includes(add))tg=[...old,add];if(add=='mastered')tg=tg.filter(t=>t!='time');
  const rec={id:'a:'+RV.uid(),k:'a',base,card:c.i,g,ms:ss.ms,ts:Date.now()};
  ss.past.push({queue:[...ss.queue],done:ss.done,rec,old,card:c.i});
- ss.queue.shift();if(g)ss.queue.splice(Math.min(GAP[g],ss.queue.length),0,c);else ss.done++;
+ /* Hard goes to the back and repeats until remembered; Remembered and Easy leave the session */
+ ss.queue.shift();if(g>1)ss.queue.push(c);else ss.done++;
  Object.assign(ss,{flip:false,shown:null});if(tg!==old)await setTags(base,c.i,tg);await change(rec);ss.busy=false;show()}
 /* like Anki: first take back the answer on screen, then earlier ratings */
 async function undo(){
@@ -217,7 +218,7 @@ setInterval(tick,250);
 /* show the answer; the stopwatch keeps running until a rating is pressed */
 function toggle(){
  if(SV.rec||SV.shown)return;SV.shown=true;$('#sb').hidden=true;
- $('#after').innerHTML=`<div class="card">${SV.c.a}</div><p>How was it?</p><div class="rate">${LABEL.map((l,i)=>`<button data-s="rate" data-v="${i}" style="background:${HUE[i]}">${l}</button>`).join('')}</div><p><button class="wide" data-s="cns">CNS: could not solve</button></p>`}
+ $('#after').innerHTML=`<div class="card">${SV.c.a}</div><p>How was it?</p><div class="rate">${BTNS.map(i=>`<button data-s="rate" data-v="${i}" style="background:${HUE[i]}">${LABEL[i]}</button>`).join('')}</div><p><button class="wide" data-s="cns">CNS: could not solve</button></p>`}
 async function record(g,cns){
  const sv=SV,base=sv.deck.base,card=sv.c.i;if(sv.rec)return;
  sv.acc=elapsed();sv.t0=0;tick();
@@ -231,7 +232,7 @@ async function after(){
  const sv=SV,base=sv.deck.base,F=await tagList(),tg=(await tagMap(base)).get(sv.c.i)||[],w=wordsOf(await wordMap(base),sv.c);
  const log=(await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==base&&r.card==sv.c.i).sort((a,b)=>b.ts-a.ts);
  if(sv!==SV)return;
- $('#after').innerHTML=`<div class="card">${sv.c.a}</div><p>How was it?</p><div class="rate">${LABEL.map((l,i)=>`<button data-s="rate" data-v="${i}" aria-pressed="${sv.rec.g==i}" style="background:${HUE[i]}">${l}</button>`).join('')}</div>
+ $('#after').innerHTML=`<div class="card">${sv.c.a}</div><p>How was it?</p><div class="rate">${BTNS.map(i=>`<button data-s="rate" data-v="${i}" aria-pressed="${Math.min(sv.rec.g,2)==i}" style="background:${HUE[i]}">${LABEL[i]}</button>`).join('')}</div>
  <p><b>Flags</b></p><div class="tags">${F.map(t=>`<button data-s="flag" data-v="${t.id}" aria-pressed="${tg.includes(t.id)}" style="--t:${t.col}">${esc(t.name)}</button>`).join('')}</div>${wordHtml(w)}
  <section class="box2"><b>Attempt records (${log.length})</b>${log.map(r=>`<div class="pl"><span>${new Date(r.ts).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}, ${LABEL[r.g]}</span><b>${r.ms?fmt(r.ms):'-'}</b></div>`).join('')}</section>`}
 async function svAction(b){
