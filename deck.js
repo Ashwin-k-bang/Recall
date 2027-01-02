@@ -24,11 +24,11 @@ async function home(){
  const W=await wordMap(d.base),every=[...new Set(cards.flatMap(c=>wordsOf(W,c)))].sort();
  if(!every.includes(wfilt))wfilt='';
  const t=T.find(x=>x.id==id),s=scoreOf(t,BK,AT),mine=AT.filter(a=>a.t==id),by={};mine.forEach(a=>(by[a.q]??=[]).push(a.ts));
- const today=mine.filter(a=>daysSince(a.ts)==0).length,fresh=cards.filter(c=>!by[c.i]).length;
+ const today=mine.filter(a=>daysSince(a.ts)==0).length,st=await schedules(d.base),due=cards.filter(c=>isDue(st,c.i)).length,fresh=cards.filter(c=>!by[c.i]).length;
  if(!T_.some(x=>x.id==filt))filt='';
  $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><span class="sp"></span><input id="find" placeholder="Search cards" value="${esc(find)}"></div>
  <div class="hero${s.S>75?' lite':''}" style="background:${colourOf(s.S)}"><div class="today"><b>${today}</b>reviewed today</div><h2>${esc(d.name)}</h2><button data-ren>Rename</button>
- <p><button data-new="${id}">Learn new (${fresh})</button> <button data-study="${id}">Practice all</button>${paused[id]?` <button data-resume>Resume study (${paused[id].queue.length} left)</button>`:''}</p><div>Last reviewed: ${s.label}</div>
+ <p><button data-new="${id}">Learn new (${fresh})</button> <button data-study="${id}">Study due (${due})</button>${paused[id]?` <button data-resume>Resume study (${paused[id].queue.length} left)</button>`:''}</p><div>Last reviewed: ${s.label}</div>
  <small>Score ${s.S}, completion ${s.pct}%, ${s.covered} of ${cards.length} reviewed in 30 days</small></div>
  <section class="box2"><h3>Cards (${cards.length})</h3><div class="tags"><button data-filt="" aria-pressed="${!filt}">All</button>${T_.map(x=>`<button data-filt="${x.id}" aria-pressed="${filt==x.id}" style="--t:${x.col}">${esc(x.name)} ${cards.filter(c=>of(c).includes(x.id)).length}</button>`).join('')}<button data-tags>Edit flags</button></div>
  ${every.length?`<label class="wsel">Tag <select id="wf"><option value="">All tags</option>${every.map(w=>`<option value="${esc(w)}"${w==wfilt?' selected':''}>${esc(w)} (${cards.filter(c=>under(wordsOf(W,c),w)).length})</option>`).join('')}</select></label>`:''}
@@ -53,24 +53,28 @@ async function resume(id){
  const m=new Map((await cardsOf(ss.deck)).map(c=>[c.i,c]));
  ss.queue=ss.queue.filter(c=>m.has(c.i)).map(c=>m.get(c.i));ss.shown=null;session=ss;show();scrollTo(0,0)}
 
-/* practice order as in Revise: overdue Important first, then every 4th slot mastered-important, every 6th doubt, others hardest-first */
+/* Anki display order: due learning cards, then random new cards mixed with reviews sorted by due date */
 async function study(id,which,only){
  delete paused[id];
  const deck=await get('recs',id),list=await cardsOf(deck);if(!list)return status('Cards are still downloading.');
- const last=new Map((await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==deck.base).sort((a,b)=>a.ts-b.ts).map(r=>[r.card,r]));
- const G=await tagMap(deck.base),has=(c,t)=>(G.get(c.i)||[]).includes(t),rank=c=>[4,2,1,0][last.get(c.i)?.g]??3;
- const pool=list.filter(c=>(!which||!last.has(c.i))&&(!only||only.includes(c.i))).sort((a,b)=>rank(a)-rank(b));
- const P=pool.filter(c=>has(c,'important')&&!(last.get(c.i)?.ts>Date.now()-14*864e5)),rest=pool.filter(c=>!P.includes(c));
- const M=rest.filter(c=>has(c,'important')&&has(c,'mastered')),D=rest.filter(c=>has(c,'doubt')&&!M.includes(c)),F=rest.filter(c=>!M.includes(c)&&!D.includes(c)),queue=[...P];
- for(let p=1;M.length+D.length+F.length;p++)queue.push((p%4==0&&M.shift())||(p%6==0&&D.shift())||F.shift()||D.shift()||M.shift());
- session={deck,queue,done:0,flip:false,past:[],start:0,ms:0};show()}
+ const st=await schedules(deck.base);
+ const pool=list.filter(c=>only?only.includes(c.i):which?!st.has(c.i):isDue(st,c.i)).map(c=>({c,r:Math.random(),s:st.get(c.i)}));
+ const learning=pool.filter(x=>x.s?.step!=null),fresh=pool.filter(x=>!x.s).sort((a,b)=>a.r-b.r);
+ const reviews=pool.filter(x=>x.s&&x.s.step==null).sort((a,b)=>day(a.s.due)-day(b.s.due)||a.r-b.r);
+ const mixed=[fresh,reviews].flatMap(l=>l.map((x,i)=>({c:x.c,at:(i+1)/(l.length+1)}))).sort((a,b)=>a.at-b.at);
+ session={deck,queue:[...learning,...mixed].map(x=>x.c),due:new Map(learning.map(x=>[x.c.i,x.s.due])),done:0,flip:false,past:[],start:0,ms:0};
+ arrange(session);show()}
+/* leeches are only tagged */
+async function leech(base,c,was,now){
+ if(!(now.lapses>(was?.lapses||0)&&now.lapses>=LEECH&&(now.lapses-LEECH)%(LEECH/2)==0))return;
+ const w=wordsOf(await wordMap(base),c);if(!w.includes('leech'))await setWords(base,c.i,[...w,'leech'])}
 const fmt=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 setInterval(()=>{const e=$('#clock');if(e&&session&&!session.solve)e.textContent=fmt(Date.now()-session.start)},500);
 async function show(){
- const ss=session,c=ss.queue[0],T_=await tagList(),tg=c?(await tagMap(ss.deck.base)).get(c.i)||[]:[],ww=c?wordsOf(await wordMap(ss.deck.base),c):[];if(session!==ss)return;
+ const ss=session,c=ss.queue[0],T_=await tagList(),tg=c?(await tagMap(ss.deck.base)).get(c.i)||[]:[],ww=c?wordsOf(await wordMap(ss.deck.base),c):[],st=await schedules(ss.deck.base);if(session!==ss)return;
  if(c&&!ss.flip&&ss.shown!==c){ss.shown=c;ss.start=Date.now();ss.ms=0}
- $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><button data-undo${ss.flip||ss.past.length?'':' disabled'}>Undo</button><span class="sp"></span>${c?`<button data-eye aria-label="Show in question list" title="Show in question list">👁</button><b id="clock">${fmt(Date.now()-ss.start)}</b>`:''}</div><p>${esc(ss.deck.name)}: ${ss.queue.length} left, ${ss.done} remembered</p>`+(c?
- `<div class="card"${lines(T_,tg)}>${ss.flip?c.a:c.q}</div>${ss.flip?`<div class="rate">${BTNS.map(i=>`<button data-g="${i}" style="background:${HUE[i]}">${LABEL[i]}</button>`).join('')}</div><p><button class="wide" data-cns>CNS: could not solve</button></p>`:'<button class="wide" data-flip>Show answer</button>'}${chips(T_,tg)}${wordHtml(ww)}`
+ $('#app').innerHTML=`<div class="bar"><button data-home>Back</button><button data-undo${ss.flip||ss.past.length?'':' disabled'}>Undo</button><span class="sp"></span>${c?`<button data-eye aria-label="Show in question list" title="Show in question list">👁</button><b id="clock">${fmt(Date.now()-ss.start)}</b>`:''}</div><p>${esc(ss.deck.name)}: ${ss.queue.length} left, ${ss.done} done</p>`+(c?
+ `<div class="card"${lines(T_,tg)}>${ss.flip?c.a:c.q}</div>${ss.flip?`<div class="rate">${BTNS.map(i=>`<button data-g="${i}" style="background:${HUE[i]}">${rateText(st.get(c.i),i)}</button>`).join('')}</div><p><button class="wide" data-cns>CNS: could not solve</button></p>`:'<button class="wide" data-flip>Show answer</button>'}${chips(T_,tg)}${wordHtml(ww)}`
  :'<div class="card"><h2>Session complete</h2>No cards left in this session.</div>')}
 /* auto tags: CNS adds Doubt; over 35 s adds Time Consuming; Easy under 20 s adds Mastered and clears Time Consuming */
 async function rate(g,cns){
@@ -79,10 +83,12 @@ async function rate(g,cns){
  const c=ss.queue[0],base=ss.deck.base,old=(await tagMap(base)).get(c.i)||[],have=(await tagList()).map(t=>t.id);
  const add=cns?'doubt':ss.ms>35000?'time':(!g&&ss.ms<20000)?'mastered':'';
  let tg=old;if(add&&have.includes(add)&&!old.includes(add))tg=[...old,add];if(add=='mastered')tg=tg.filter(t=>t!='time');
- const rec={id:'a:'+RV.uid(),k:'a',base,card:c.i,g,ms:ss.ms,ts:Date.now()};
- ss.past.push({queue:[...ss.queue],done:ss.done,rec,old,card:c.i});
- /* Hard goes to the back and repeats until remembered; Remembered and Easy leave the session */
- ss.queue.shift();if(g>1)ss.queue.push(c);else ss.done++;
+ const rec={id:'a:'+RV.uid(),k:'a',base,card:c.i,g,ms:Math.min(ss.ms,60000),ts:Date.now()};
+ const was=(await schedules(base)).get(c.i),now=step(was,g,rec.ts);
+ ss.past.push({due:new Map(ss.due),queue:[...ss.queue],done:ss.done,rec,old,card:c.i});
+ /* cards still on a learning step stay in the session */
+ ss.queue.shift();ss.due.delete(c.i);if(now.step!=null){ss.due.set(c.i,now.due);ss.queue.push(c)}else ss.done++;
+ arrange(ss);await leech(base,c,was,now);
  Object.assign(ss,{flip:false,shown:null});if(tg!==old)await setTags(base,c.i,tg);await change(rec);ss.busy=false;show()}
 /* like Anki: first take back the answer on screen, then earlier ratings */
 async function undo(){
@@ -90,7 +96,7 @@ async function undo(){
  if(ss.solve)return undoAttempt();
  if(ss.flip){ss.flip=false;return show()}
  const p=ss.past.pop();if(!p)return;ss.busy=true;const base=ss.deck.base;
- Object.assign(ss,{queue:p.queue,done:p.done,shown:null});await setTags(base,p.card,p.old);await change({...p.rec,del:true});ss.busy=false;show()}
+ Object.assign(ss,{queue:p.queue,due:p.due,done:p.done,shown:null});await setTags(base,p.card,p.old);await change({...p.rec,del:true});ss.busy=false;show()}
 /* single-card practice: erase the attempt just recorded, keeping flags you set by hand */
 async function undoAttempt(){
  const sv=SV;if(!sv?.rec||sv.busy||!$('#sb')?.disabled)return;sv.busy=true;
@@ -205,7 +211,7 @@ async function solve(id,card){
  const deck=await get('recs',id),list=await cardsOf(deck),i=list.findIndex(c=>c.i==card);if(i<0)return backToList();
  if(!session)listY=view?listY:scrollY;
  view=null;ED=null;session={queue:[],past:[],solve:true};
- SV={id,deck,list,i,c:list[i],acc:0,t0:0,rec:null};
+ SV={id,deck,list,i,c:list[i],acc:0,t0:0,rec:null,prev:(await schedules(deck.base)).get(card)};
  $('#app').innerHTML=`<div class="bar"><button data-s="back">Back</button><button data-undo disabled>Undo</button><span class="sp"></span><span>Question ${i+1} of ${list.length}</span></div>
  <div class="sw"><b id="sw">0:00</b><button data-eye aria-label="Show in question list" title="Show in question list">👁</button><button id="sb" class="pri" data-s="toggle">Show answer</button></div>
  <div class="card">${SV.c.q}</div><button data-s="pad">Writing pad</button>
@@ -218,11 +224,12 @@ setInterval(tick,250);
 /* show the answer; the stopwatch keeps running until a rating is pressed */
 function toggle(){
  if(SV.rec||SV.shown)return;SV.shown=true;$('#sb').hidden=true;
- $('#after').innerHTML=`<div class="card">${SV.c.a}</div><p>How was it?</p><div class="rate">${BTNS.map(i=>`<button data-s="rate" data-v="${i}" style="background:${HUE[i]}">${LABEL[i]}</button>`).join('')}</div><p><button class="wide" data-s="cns">CNS: could not solve</button></p>`}
+ $('#after').innerHTML=`<div class="card">${SV.c.a}</div><p>How was it?</p><div class="rate">${BTNS.map(i=>`<button data-s="rate" data-v="${i}" style="background:${HUE[i]}">${rateText(SV.prev,i)}</button>`).join('')}</div><p><button class="wide" data-s="cns">CNS: could not solve</button></p>`}
 async function record(g,cns){
  const sv=SV,base=sv.deck.base,card=sv.c.i;if(sv.rec)return;
  sv.acc=elapsed();sv.t0=0;tick();
- sv.rec={id:'a:'+RV.uid(),k:'a',base,card,g,ms:sv.acc,ts:Date.now()};
+ sv.rec={id:'a:'+RV.uid(),k:'a',base,card,g,ms:Math.min(sv.acc,60000),ts:Date.now()};
+ await leech(base,sv.c,sv.prev,step(sv.prev,g,sv.rec.ts));
  const old=(await tagMap(base)).get(card)||[],have=(await tagList()).map(t=>t.id);
  const add=cns?'doubt':sv.acc>35000?'time':!g&&sv.acc<20000?'mastered':'';
  let tg=add&&have.includes(add)&&!old.includes(add)?[...old,add]:old;if(add=='mastered')tg=tg.filter(t=>t!='time');
@@ -232,7 +239,7 @@ async function after(){
  const sv=SV,base=sv.deck.base,F=await tagList(),tg=(await tagMap(base)).get(sv.c.i)||[],w=wordsOf(await wordMap(base),sv.c);
  const log=(await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==base&&r.card==sv.c.i).sort((a,b)=>b.ts-a.ts);
  if(sv!==SV)return;
- $('#after').innerHTML=`<div class="card">${sv.c.a}</div><p>How was it?</p><div class="rate">${BTNS.map(i=>`<button data-s="rate" data-v="${i}" aria-pressed="${Math.min(sv.rec.g,2)==i}" style="background:${HUE[i]}">${LABEL[i]}</button>`).join('')}</div>
+ $('#after').innerHTML=`<div class="card">${sv.c.a}</div><p>How was it?</p><div class="rate">${BTNS.map(i=>`<button data-s="rate" data-v="${i}" aria-pressed="${sv.rec.g==i}" style="background:${HUE[i]}">${rateText(sv.prev,i)}</button>`).join('')}</div>
  <p><b>Flags</b></p><div class="tags">${F.map(t=>`<button data-s="flag" data-v="${t.id}" aria-pressed="${tg.includes(t.id)}" style="--t:${t.col}">${esc(t.name)}</button>`).join('')}</div>${wordHtml(w)}
  <section class="box2"><b>Attempt records (${log.length})</b>${log.map(r=>`<div class="pl"><span>${new Date(r.ts).toLocaleString(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}, ${LABEL[r.g]}</span><b>${r.ms?fmt(r.ms):'-'}</b></div>`).join('')}</section>`}
 async function svAction(b){
