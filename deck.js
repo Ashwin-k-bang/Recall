@@ -59,9 +59,11 @@ async function study(id,which,only){
  const deck=await get('recs',id),list=await cardsOf(deck);if(!list)return status('Cards are still downloading.');
  const st=await schedules(deck.base);
  const pool=list.filter(c=>only?only.includes(c.i):which?!st.has(c.i):isDue(st,c.i)).map(c=>({c,r:Math.random(),s:st.get(c.i)}));
- const learning=pool.filter(x=>x.s?.step!=null),fresh=pool.filter(x=>!x.s).sort((a,b)=>a.r-b.r);
+ /* a step left over from an earlier day is shuffled in, not replayed in the order it was first studied */
+ const live=x=>x.s?.step!=null&&day(x.s.due)>=day(Date.now()),stale=pool.filter(x=>x.s?.step!=null&&!live(x)).sort((a,b)=>a.r-b.r);
+ const learning=pool.filter(live),fresh=pool.filter(x=>!x.s).sort((a,b)=>a.r-b.r);
  const reviews=pool.filter(x=>x.s&&x.s.step==null).sort((a,b)=>day(a.s.due)-day(b.s.due)||a.r-b.r);
- const mixed=[fresh,reviews].flatMap(l=>l.map((x,i)=>({c:x.c,at:(i+1)/(l.length+1)}))).sort((a,b)=>a.at-b.at);
+ const mixed=[fresh,reviews,stale].flatMap(l=>l.map((x,i)=>({c:x.c,at:(i+1)/(l.length+1)}))).sort((a,b)=>a.at-b.at);
  session={deck,queue:[...learning,...mixed].map(x=>x.c),due:new Map(learning.map(x=>[x.c.i,x.s.due])),done:0,flip:false,past:[],start:0,ms:0};
  arrange(session);show()}
 /* leeches are only tagged */
