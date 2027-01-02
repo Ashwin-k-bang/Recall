@@ -103,15 +103,47 @@ async function load(){const recs=(await all('recs')).filter(r=>!r.del),of=k=>rec
 const RV={uid:()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7),put:change,
  del:async ids=>{for(const id of[].concat(ids)){const r=await get('recs',id);if(r){await change({...r,del:true});await rm('cards',id)}}}};
 addEventListener('hashchange',()=>{find='';wfilt='';home()});
-/* CollaNote-style ratings. Stored codes: 0 Easy, 1 Remembered, 2 Hard (3 = older Hardest or CNS, treated as Hard) */
-const LABEL=['Easy','Remembered','Hard','Hard'],HUE=['#16803c','#2563eb','#c81e1e'],BTNS=[2,1,0];
+/* ratings, stored as: 3 Again, 2 Hard, 1 Good, 0 Easy (older Hardest/Medium records map to Again/Good) */
+const LABEL=['Easy','Good','Hard','Again'],HUE=['#2563eb','#16803c','#c2610c','#c81e1e'],BTNS=[3,2,1,0];
+/* Anki SM-2 (FSRS off) with the Default deck options. Minutes for steps, days for intervals */
+const MIN=6e4,STEPS=[2,5,8],RESTEPS=[5,8,30],GRAD=15,EASY=10,EASE=2.5,BONUS=4,HARDX=1.3,MODX=1,NEWX=0,MININT=1,MAXINT=36500,LEECH=8,AHEAD=20*MIN;
+/* a study day starts at 4 am, as in Anki */
+const day=t=>{const d=new Date(t-4*36e5);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5};
+const dayTime=n=>{const d=new Date(n*864e5);return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),4).getTime()};
+/* s: undefined = new card, s.step set = (re)learning, otherwise review */
+function step(s,g,ts){
+ const today=day(ts),c={ease:EASE,ivl:0,lapses:0,...s};
+ const review=n=>{const ivl=Math.min(MAXINT,n);return{...c,step:undefined,re:false,ivl,due:dayTime(today+ivl)}};
+ const learn=(i,m,re=c.re)=>({...c,re,step:i,due:ts+m*MIN});
+ if(s&&s.step==null){
+  const late=today-day(s.due);
+  if(late<0&&g!=3)return s; /* practising early does not push the card further away */
+  if(g==3){c.lapses++;c.ease=Math.max(1.3,c.ease-.2);c.ivl=Math.max(MININT,Math.round(c.ivl*NEWX));return learn(0,RESTEPS[0],true)}
+  const hard=Math.max(c.ivl+1,Math.round(c.ivl*HARDX*MODX)),good=Math.max(hard+1,Math.round((c.ivl+late/2)*c.ease*MODX)),easy=Math.max(good+1,Math.round((c.ivl+late)*c.ease*BONUS*MODX));
+  c.ease=Math.max(1.3,c.ease+(g==2?-.15:g==0?.15:0));
+  return review([easy,good,hard][g])}
+ const steps=c.re?RESTEPS:STEPS,i=c.step||0;
+ if(g==3)return learn(0,steps[0]);
+ if(g==2)return learn(i,i?steps[i]:(steps[0]+steps[1])/2);
+ if(g==1)return i+1<steps.length?learn(i+1,steps[i+1]):review(c.re?c.ivl:GRAD);
+ return review(c.re?c.ivl+1:Math.max(EASY,GRAD+1))}
+/* card id -> schedule, rebuilt from the synced review log, so undo and sync just work */
+const schedules=async base=>{const m=new Map();
+ for(const r of(await all('recs')).filter(r=>!r.del&&(r.k=='a'||r.k=='r')&&r.base==base).sort((a,b)=>a.ts-b.ts))m.set(r.card,step(m.get(r.card),r.g,r.ts));
+ return m};
+const isDue=(m,id)=>{const s=m.get(id);return!s||s.due<=Date.now()+(s.step!=null?AHEAD:0)};
+/* due learning cards first, then the main queue, then learning cards up to 20 minutes early */
+function arrange(ss){const limit=Date.now()+AHEAD,at=c=>ss.due.get(c.i),L=ss.queue.filter(c=>ss.due.has(c.i)).sort((a,b)=>at(a)-at(b));
+ ss.queue=[...L.filter(c=>at(c)<=Date.now()),...ss.queue.filter(c=>!ss.due.has(c.i)),...L.filter(c=>at(c)>Date.now()&&at(c)<=limit)]}
+const wait=(s,g)=>{const now=Date.now(),n=step(s,g,now);return n===s?'no change':n.step!=null?Math.round((n.due-now)/MIN)+'m':n.ivl+'d'};
+const rateText=(s,g)=>`${LABEL[g]}<br><small>${wait(s,g)}</small>`;
 $('#app').onchange=async e=>{const id=e.target.dataset.move;if(id)await change({...await get('recs',id),s:e.target.value})};
 $('#app').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.study)study(d.study);else if('home'in d){if(session){home()}else location.hash=''}else if('undo'in d)undo();else if('flip'in d){session.flip=true;show()}else if(d.g)rate(+d.g);
  else if(d.del){if(b.textContent!='Confirm delete'){b.textContent='Confirm delete';return}await change({id:d.del,k:'d',del:true});await rm('cards',d.del);location.hash=''}};
 addEventListener('keydown',e=>{if(e.key.toLowerCase()=='z'&&session&&!document.querySelector('dialog[open]')){e.preventDefault();return undo()}
  if(!session?.queue.length||document.querySelector('dialog[open]'))return;
- if(!session.flip&&(e.key==' '||e.key=='Enter')){e.preventDefault();session.flip=true;show()}else if(['1','2','3'].includes(e.key))rate(e.key-1)});
+ if(!session.flip&&(e.key==' '||e.key=='Enter')){e.preventDefault();session.flip=true;show()}else if(['1','2','3','4'].includes(e.key))rate(4-e.key)});
 $('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)try{await importFile(f)}catch(x){status('Import failed: '+x.message)}};
 
 /* GitHub sync: ETag poll every 2.5 s, push 350 ms after a change, newest record wins */
